@@ -185,6 +185,9 @@ GDScriptParser::GDScriptParser() {
 		// Networking.
 		// Keep in sync with `rpc_annotation()` and `SceneRPCInterface::_parse_rpc_config()`.
 		register_annotation(MethodInfo("@rpc", PropertyInfo(Variant::STRING, "mode"), PropertyInfo(Variant::STRING, "sync"), PropertyInfo(Variant::STRING, "transfer_mode"), PropertyInfo(Variant::INT, "transfer_channel")), AnnotationInfo::FUNCTION, &GDScriptParser::rpc_annotation, varray("authority", "call_remote", "reliable", 0));
+
+		// Custom annotations.
+		register_annotation(MethodInfo("@attribute", PropertyInfo(Variant::STRING, "category")), AnnotationInfo::FUNCTION, &GDScriptParser::attribute_annotation, varray(), true);
 	}
 
 #ifdef DEBUG_ENABLED
@@ -5245,6 +5248,38 @@ bool GDScriptParser::warning_ignore_region_annotations(AnnotationNode *p_annotat
 	// Only available in debug builds.
 	return true;
 #endif // DEBUG_ENABLED
+}
+
+bool GDScriptParser::attribute_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class) {
+	ERR_FAIL_COND_V_MSG(p_target->type != Node::FUNCTION, false, vformat(R"("%s" annotation can only be applied to functions.)", p_annotation->name));
+
+	FunctionNode *function = static_cast<FunctionNode *>(p_target);
+	ERR_FAIL_NULL_V_MSG(function->identifier, false, R"("@attribute" cannot be applied to an anonymous function.)");
+
+	ERR_FAIL_COND_V_MSG(p_annotation->resolved_arguments.is_empty(), false, R"("@attribute" requires a category.)");
+
+	const String category = p_annotation->resolved_arguments[0].operator String();
+	ERR_FAIL_COND_V_MSG(category.is_empty(), false, R"("@attribute" category must be a non-empty string.)");
+
+	if (function->attribute_config.has(category)) {
+		push_error(vformat(R"(Duplicate "@attribute" category "%s" on function "%s".)", category, function->identifier->name), p_annotation);
+		return false;
+	}
+
+	Array extra_args;
+	for (uint32_t i = 1; i < p_annotation->resolved_arguments.size(); i++) {
+		extra_args.push_back(p_annotation->resolved_arguments[i]);
+	}
+
+	Dictionary info;
+	info["name"] = function->identifier->name;
+	info["category"] = category;
+	info["line"] = function->start_line;
+	info["script"] = script_path;
+	info["extra_args"] = extra_args;
+
+	function->attribute_config[category] = info;
+	return true;
 }
 
 bool GDScriptParser::rpc_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class) {

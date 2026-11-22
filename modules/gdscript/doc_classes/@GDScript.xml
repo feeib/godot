@@ -317,6 +317,18 @@
 				[/codeblock]
 			</description>
 		</annotation>
+		<annotation name="@attribute" qualifiers="vararg">
+			<return type="void" />
+			<param index="0" name="category" type="String" />
+			<description>
+				Registers the following function in the global attribute registry under [param category]. Any additional arguments are stored as extra information alongside the function. The registry can be read with [method GDScript.get_attribute_registry].
+				[codeblock]
+				@attribute("console_method", "help")
+				func cmd_help(args: Array) -&gt; void:
+					pass
+				[/codeblock]
+			</description>
+		</annotation>
 		<annotation name="@export">
 			<return type="void" />
 			<description>

@@ -294,6 +294,8 @@ public:
 	virtual void set_path_cache(const String &p_path) override;
 	virtual void set_path(const String &p_path, bool p_take_over = false) override;
 	String get_script_path() const;
+	String get_attribute_source() const;
+	static Dictionary get_attribute_registry();
 	Error load_source_code(const String &p_path);
 
 	void set_binary_tokens_source(const Vector<uint8_t> &p_binary_tokens);
@@ -437,6 +439,9 @@ class GDScriptLanguage : public ScriptLanguage {
 	friend class GDScriptInstance;
 
 	Mutex mutex;
+
+	Mutex attribute_mutex;
+	HashMap<String, Dictionary> attribute_registry; // Category -> key -> info.
 
 	friend class GDScript;
 
@@ -582,6 +587,11 @@ public:
 	Variant get_any_global_constant(const StringName &p_name);
 
 	_FORCE_INLINE_ static GDScriptLanguage *get_singleton() { return singleton; }
+
+	void register_attribute(const String &p_category, const String &p_key, const Dictionary &p_info);
+	void clear_attribute_registry_for_source(const String &p_source);
+	void clear_attribute_registry();
+	Dictionary get_attribute_registry();
 
 	virtual String get_name() const override;
 

@@ -12,6 +12,12 @@
 		<link title="GDScript documentation index">$DOCS_URL/tutorials/scripting/gdscript/index.html</link>
 	</tutorials>
 	<methods>
+		<method name="get_attribute_registry" qualifiers="static">
+			<return type="Dictionary" />
+			<description>
+				Returns the global registry of functions marked with [annotation @attribute]. The result is a dictionary of categories, each containing a dictionary of functions keyed by [code]ClassName::function_name[/code]. Each entry contains the function name, category, declaration line, source script, extra annotation arguments, and a [MethodInfo] dictionary with parameters, default values, and return type.
+			</description>
+		</method>
 		<method name="new" qualifiers="vararg">
 			<return type="Variant" />
 			<description>

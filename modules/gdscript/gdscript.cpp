@@ -1089,6 +1089,7 @@ void GDScript::_get_property_list(List<PropertyInfo> *p_properties) const {
 
 void GDScript::_bind_methods() {
 	ClassDB::bind_vararg_method(METHOD_FLAGS_DEFAULT, "new", &GDScript::_new, MethodInfo("new"));
+	ClassDB::bind_static_method("GDScript", D_METHOD("get_attribute_registry"), &GDScript::get_attribute_registry);
 }
 
 void GDScript::set_path_cache(const String &p_path) {
@@ -1132,6 +1133,22 @@ String GDScript::get_script_path() const {
 		return get_path();
 	}
 	return path;
+}
+
+String GDScript::get_attribute_source() const {
+	String source = get_script_path();
+	if (source.is_empty()) {
+		source = fully_qualified_name;
+	}
+	if (source.is_empty()) {
+		source = "id:" + itos(get_instance_id());
+	}
+	return source;
+}
+
+Dictionary GDScript::get_attribute_registry() {
+	ERR_FAIL_NULL_V_MSG(GDScriptLanguage::get_singleton(), Dictionary(), "GDScript language is not initialized.");
+	return GDScriptLanguage::get_singleton()->get_attribute_registry();
 }
 
 Error GDScript::load_source_code(const String &p_path) {
@@ -1444,6 +1461,10 @@ void GDScript::clear() {
 	}
 	clearing = true;
 	ERR_FAIL_NULL_MSG(GDScriptLanguage::singleton, vformat("GDScript bug (please report): GDScript '%s' was not cleared before language shutdown.", fully_qualified_name));
+
+	if (GDScriptLanguage::get_singleton() != nullptr) {
+		GDScriptLanguage::get_singleton()->clear_attribute_registry_for_source(get_attribute_source());
+	}
 
 	RBSet<GDScriptFunction *> functions_to_clear;
 
@@ -2233,6 +2254,55 @@ String GDScriptLanguage::get_extension() const {
 	return "gd";
 }
 
+void GDScriptLanguage::register_attribute(const String &p_category, const String &p_key, const Dictionary &p_info) {
+	MutexLock lock(attribute_mutex);
+
+	if (!attribute_registry.has(p_category)) {
+		attribute_registry[p_category] = Dictionary();
+	}
+	Dictionary category = attribute_registry[p_category];
+	category[p_key] = p_info;
+}
+
+void GDScriptLanguage::clear_attribute_registry_for_source(const String &p_source) {
+	ERR_FAIL_COND_MSG(p_source.is_empty(), "Cannot clear attribute registry for an empty source.");
+
+	MutexLock lock(attribute_mutex);
+
+	Vector<String> empty_categories;
+	for (KeyValue<String, Dictionary> &E : attribute_registry) {
+		const Array keys = E.value.keys();
+		for (int i = 0; i < keys.size(); i++) {
+			const Variant key = keys[i];
+			Dictionary info = E.value[key];
+			if (info.get("source", Variant()) == p_source) {
+				E.value.erase(key);
+			}
+		}
+		if (E.value.is_empty()) {
+			empty_categories.push_back(E.key);
+		}
+	}
+	for (const String &category : empty_categories) {
+		attribute_registry.erase(category);
+	}
+}
+
+void GDScriptLanguage::clear_attribute_registry() {
+	MutexLock lock(attribute_mutex);
+	attribute_registry.clear();
+}
+
+Dictionary GDScriptLanguage::get_attribute_registry() {
+	MutexLock lock(attribute_mutex);
+
+	Dictionary result;
+	for (const KeyValue<String, Dictionary> &E : attribute_registry) {
+		result[E.key] = E.value.duplicate(true);
+	}
+	return result;
+}
+
 void GDScriptLanguage::finish() {
 	ERR_FAIL_COND_MSG(finishing, "GDScript bug (please report): GDScriptLanguage double finish.");
 	finishing = true;
@@ -2312,6 +2382,8 @@ void GDScriptLanguage::finish() {
 		ERR_PRINT("GDScript bug (please report): Dangling function in function_list after language shutdown.");
 		function_list.clear();
 	}
+
+	clear_attribute_registry();
 
 	finishing = false;
 }

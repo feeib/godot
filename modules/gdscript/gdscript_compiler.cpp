@@ -2759,6 +2759,8 @@ Error GDScriptCompiler::_prepare_compilation(GDScript *p_script, const GDScriptP
 	p_script->rpc_config.clear();
 	p_script->lambda_info.clear();
 
+	GDScriptLanguage::get_singleton()->clear_attribute_registry_for_source(p_script->get_attribute_source());
+
 	p_script->clearing = false;
 
 	p_script->tool = parser->is_tool();
@@ -2980,6 +2982,41 @@ Error GDScriptCompiler::_prepare_compilation(GDScript *p_script, const GDScriptP
 				Variant config = function_n->rpc_config;
 				if (config.get_type() != Variant::NIL) {
 					p_script->rpc_config[function_n->identifier->name] = config;
+				}
+
+				if (!function_n->attribute_config.is_empty()) {
+					const String attribute_source = p_script->get_attribute_source();
+					String class_name = p_script->get_global_name();
+					if (class_name.is_empty()) {
+						class_name = p_class->identifier ? String(p_class->identifier->name) : p_class->fqcn;
+					}
+
+					for (const KeyValue<String, Dictionary> &E : function_n->attribute_config) {
+						Dictionary entry = E.value.duplicate();
+
+						const Dictionary method_dict = function_n->info;
+						const Dictionary return_dict = function_n->info.return_val;
+						entry["method"] = method_dict;
+						entry["return_type"] = return_dict;
+
+						Array parameter_names;
+						for (const PropertyInfo &arg : function_n->info.arguments) {
+							parameter_names.push_back(arg.name);
+						}
+						entry["parameters"] = parameter_names;
+
+						Array default_values;
+						for (const Variant &value : function_n->info.default_arguments) {
+							default_values.push_back(value);
+						}
+						entry["default_values"] = default_values;
+
+						entry["class_name"] = class_name;
+						entry["source"] = attribute_source;
+
+						const String key = class_name + "::" + String(function_n->identifier->name);
+						GDScriptLanguage::get_singleton()->register_attribute(E.key, key, entry);
+					}
 				}
 			} break;
 			default:
