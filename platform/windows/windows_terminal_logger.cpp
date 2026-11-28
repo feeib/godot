@@ -34,12 +34,13 @@
 
 #include "core/object/script_backtrace.h"
 #include "core/os/os.h"
+#include "core/string/print_string.h"
 
 #include <windows.h>
 
 #include <cstdio>
 
-void WindowsTerminalLogger::logv(const char *p_format, va_list p_list, bool p_err) {
+void WindowsTerminalLogger::logv(const char *p_format, va_list p_list, bool p_err, bool p_rich) {
 	if (!should_log(p_err)) {
 		return;
 	}
@@ -56,7 +57,11 @@ void WindowsTerminalLogger::logv(const char *p_format, va_list p_list, bool p_er
 	}
 	va_end(list_copy);
 
-	String str_buf = String::utf8(buf, len).replace("\r\n", "\n").replace("\n", "\r\n");
+	String str_buf = String::utf8(buf, len);
+	if (p_rich) {
+		str_buf = rich_text_to_ansi(str_buf);
+	}
+	str_buf = str_buf.replace("\r\n", "\n").replace("\n", "\r\n");
 	if (len >= static_buffer_size) {
 		memfree(buf);
 	}

@@ -108,11 +108,7 @@ void __print_line(const String &p_string) {
 	is_printing = false;
 }
 
-void __print_line_rich(const String &p_string) {
-	if (!CoreGlobals::print_line_enabled) {
-		return;
-	}
-
+String rich_text_to_ansi(const String &p_string) {
 	// Convert a subset of BBCode tags to ANSI escape codes for correct display in the terminal.
 	// Support of those ANSI escape codes varies across terminal emulators,
 	// especially for italic and strikethrough.
@@ -303,19 +299,27 @@ void __print_line_rich(const String &p_string) {
 	}
 	output += "\u001b[0m"; // Reset.
 
+	return output;
+}
+
+void __print_line_rich(const String &p_string) {
+	if (!CoreGlobals::print_line_enabled) {
+		return;
+	}
+
 	if (!CoreGlobals::print_ready) {
-		__print_fallback(output, false, false);
+		__print_fallback(p_string, false, false);
 		return;
 	}
 
 	if (is_printing) {
-		__print_fallback(output, false, true);
+		__print_fallback(p_string, false, true);
 		return;
 	}
 
 	is_printing = true;
 
-	OS::get_singleton()->print_rich("%s\n", output.utf8().get_data());
+	OS::get_singleton()->print_rich("%s\n", p_string.utf8().get_data());
 
 	_global_lock();
 	PrintHandlerList *l = print_handler_list;

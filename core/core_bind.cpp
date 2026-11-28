@@ -250,10 +250,14 @@ void Logger::log_message(const String &p_text, bool p_error) {
 
 ////// OS //////
 
-void OS::LoggerBind::logv(const char *p_format, va_list p_list, bool p_err) {
+void OS::LoggerBind::logv(const char *p_format, va_list p_list, bool p_err, bool p_rich) {
 	if (!should_log(p_err)) {
 		return;
 	}
+
+	// Rich text is intentionally not converted to ANSI here: custom loggers
+	// receive the original text as passed to print_line_rich().
+	(void)p_rich;
 
 	constexpr int static_buf_size = 1024;
 	char static_buf[static_buf_size] = { '\0' };

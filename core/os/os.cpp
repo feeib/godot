@@ -127,7 +127,7 @@ void OS::print_rich(const char *p_format, ...) {
 	va_start(argp, p_format);
 
 	if (_logger) {
-		_logger->logv(p_format, argp, false);
+		_logger->logv(p_format, argp, false, true);
 	}
 
 	va_end(argp);

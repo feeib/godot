@@ -32,14 +32,39 @@
 
 #include "syslog_logger.h"
 
+#include "core/string/print_string.h"
+
+#include <cstdio>
+
 #include <syslog.h>
 
-void SyslogLogger::logv(const char *p_format, va_list p_list, bool p_err) {
+void SyslogLogger::logv(const char *p_format, va_list p_list, bool p_err, bool p_rich) {
 	if (!should_log(p_err)) {
 		return;
 	}
 
-	vsyslog(p_err ? LOG_ERR : LOG_INFO, p_format, p_list);
+	if (!p_rich) {
+		vsyslog(p_err ? LOG_ERR : LOG_INFO, p_format, p_list);
+		return;
+	}
+
+	constexpr int static_buf_size = 1024;
+	char static_buf[static_buf_size] = { '\0' };
+	char *buf = static_buf;
+	va_list list_copy;
+	va_copy(list_copy, p_list);
+	int len = vsnprintf(buf, static_buf_size, p_format, p_list);
+	if (len >= static_buf_size) {
+		buf = (char *)Memory::alloc_static(len + 1);
+		vsnprintf(buf, len + 1, p_format, list_copy);
+	}
+	va_end(list_copy);
+
+	CharString cs = rich_text_to_ansi(String::utf8(buf, len)).utf8();
+	if (len >= static_buf_size) {
+		Memory::free_static(buf);
+	}
+	syslog(p_err ? LOG_ERR : LOG_INFO, "%s", cs.ptr());
 }
 
 void SyslogLogger::print_error(const char *p_function, const char *p_file, int p_line, const char *p_code, const char *p_rationale, ErrorType p_type) {

@@ -50,7 +50,7 @@ OsLogLogger::OsLogLogger(const char *p_subsystem) {
 	shader_log = os_log_create(subsystem, error_type_string(ErrorType::ERR_SHADER));
 }
 
-void OsLogLogger::logv(const char *p_format, va_list p_list, bool p_err) {
+void OsLogLogger::logv(const char *p_format, va_list p_list, bool p_err, bool p_rich) {
 	constexpr int static_buf_size = 1024;
 	char static_buf[static_buf_size] = { '\0' };
 	char *buf = static_buf;
@@ -63,9 +63,16 @@ void OsLogLogger::logv(const char *p_format, va_list p_list, bool p_err) {
 	}
 	va_end(list_copy);
 
+	CharString converted;
+	const char *text = buf;
+	if (p_rich) {
+		converted = rich_text_to_ansi(String::utf8(buf, len)).utf8();
+		text = converted.ptr();
+	}
+
 	// Choose appropriate log type based on error flag.
 	os_log_type_t log_type = p_err ? OS_LOG_TYPE_ERROR : OS_LOG_TYPE_INFO;
-	os_log_with_type(log, log_type, "%{public}s", buf);
+	os_log_with_type(log, log_type, "%{public}s", text);
 
 	if (len >= static_buf_size) {
 		Memory::free_static(buf);

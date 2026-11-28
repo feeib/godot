@@ -35,6 +35,7 @@
 #include "core/io/file_access.h"
 #include "core/object/script_backtrace.h"
 #include "core/os/time.h"
+#include "core/string/print_string.h"
 #include "core/string/regex.h"
 #include "core/templates/rb_set.h"
 
@@ -175,7 +176,7 @@ RotatedFileLogger::RotatedFileLogger(const String &p_base_path, int p_max_files)
 	strip_ansi_regex->compile("\u001b\\[((?:\\d|;)*)([a-zA-Z])");
 }
 
-void RotatedFileLogger::logv(const char *p_format, va_list p_list, bool p_err) {
+void RotatedFileLogger::logv(const char *p_format, va_list p_list, bool p_err, bool p_rich) {
 	if (!should_log(p_err)) {
 		return;
 	}
@@ -193,10 +194,15 @@ void RotatedFileLogger::logv(const char *p_format, va_list p_list, bool p_err) {
 		}
 		va_end(list_copy);
 
+		String text = String::utf8(buf, len);
+		if (p_rich) {
+			text = rich_text_to_ansi(text);
+		}
+
 		// Strip ANSI escape codes (such as those inserted by `print_rich()`)
 		// before writing to file, as text editors cannot display those
 		// correctly.
-		file->store_string(strip_ansi_regex->sub(String::utf8(buf), "", true));
+		file->store_string(strip_ansi_regex->sub(text, "", true));
 
 		if (len >= static_buf_size) {
 			Memory::free_static(buf);
@@ -210,20 +216,47 @@ void RotatedFileLogger::logv(const char *p_format, va_list p_list, bool p_err) {
 	}
 }
 
-void StdLogger::logv(const char *p_format, va_list p_list, bool p_err) {
+void StdLogger::logv(const char *p_format, va_list p_list, bool p_err, bool p_rich) {
 	if (!should_log(p_err)) {
 		return;
 	}
 
-	if (p_err) {
-		vfprintf(stderr, p_format, p_list);
-	} else {
-		vprintf(p_format, p_list);
-		if (_flush_stdout_on_print) {
-			// Don't always flush when printing stdout to avoid performance
-			// issues when `print()` is spammed in release builds.
-			fflush(stdout);
+	if (!p_rich) {
+		if (p_err) {
+			vfprintf(stderr, p_format, p_list);
+		} else {
+			vprintf(p_format, p_list);
+			if (_flush_stdout_on_print) {
+				// Don't always flush when printing stdout to avoid performance
+				// issues when `print()` is spammed in release builds.
+				fflush(stdout);
+			}
 		}
+		return;
+	}
+
+	const int static_buf_size = 1024;
+	char static_buf[static_buf_size];
+	char *buf = static_buf;
+	va_list list_copy;
+	va_copy(list_copy, p_list);
+	int len = vsnprintf(buf, static_buf_size, p_format, p_list);
+	if (len >= static_buf_size) {
+		buf = (char *)Memory::alloc_static(len + 1);
+		vsnprintf(buf, len + 1, p_format, list_copy);
+	}
+	va_end(list_copy);
+
+	String text = rich_text_to_ansi(String::utf8(buf, len));
+	if (len >= static_buf_size) {
+		Memory::free_static(buf);
+	}
+
+	CharString cs = text.utf8();
+	FILE *stream = p_err ? stderr : stdout;
+	fwrite(cs.ptr(), 1, cs.length(), stream);
+	if (!p_err && _flush_stdout_on_print) {
+		fflush(stdout);
 	}
 }
 
@@ -231,7 +264,7 @@ CompositeLogger::CompositeLogger(const Vector<Logger *> &p_loggers) :
 		loggers(p_loggers) {
 }
 
-void CompositeLogger::logv(const char *p_format, va_list p_list, bool p_err) {
+void CompositeLogger::logv(const char *p_format, va_list p_list, bool p_err, bool p_rich) {
 	if (!should_log(p_err)) {
 		return;
 	}
@@ -239,7 +272,7 @@ void CompositeLogger::logv(const char *p_format, va_list p_list, bool p_err) {
 	for (int i = 0; i < loggers.size(); ++i) {
 		va_list list_copy;
 		va_copy(list_copy, p_list);
-		loggers[i]->logv(p_format, list_copy, p_err);
+		loggers[i]->logv(p_format, list_copy, p_err, p_rich);
 		va_end(list_copy);
 	}
 }

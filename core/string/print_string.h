@@ -53,6 +53,11 @@ void remove_print_handler(const PrintHandlerList *p_handler);
 
 extern void __print_line(const String &p_string);
 extern void __print_line_rich(const String &p_string);
+
+// Converts the subset of BBCode understood by print_line_rich() into ANSI escape codes.
+// Used by loggers that write to a terminal or to a file; custom loggers receive the original text instead.
+String rich_text_to_ansi(const String &p_string);
+
 extern void print_raw(const String &p_string);
 extern void print_error(const String &p_string);
 extern bool is_print_verbose_enabled();

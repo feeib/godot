@@ -48,6 +48,7 @@
 #include "core/os/main_loop.h"
 #include "core/os/os.h"
 #include "core/profiling/profiling.h"
+#include "core/string/print_string.h"
 #include "drivers/unix/dir_access_unix.h"
 #include "drivers/unix/file_access_unix.h"
 #include "main/main.h"
@@ -93,8 +94,29 @@ _FORCE_INLINE_ static GameViewPlugin *_get_game_view_plugin() {
 
 class AndroidLogger : public Logger {
 public:
-	virtual void logv(const char *p_format, va_list p_list, bool p_err) {
-		__android_log_vprint(p_err ? ANDROID_LOG_ERROR : ANDROID_LOG_INFO, "godot", p_format, p_list);
+	virtual void logv(const char *p_format, va_list p_list, bool p_err, bool p_rich = false) {
+		if (!p_rich) {
+			__android_log_vprint(p_err ? ANDROID_LOG_ERROR : ANDROID_LOG_INFO, "godot", p_format, p_list);
+			return;
+		}
+
+		constexpr int static_buf_size = 1024;
+		char static_buf[static_buf_size] = { '\0' };
+		char *buf = static_buf;
+		va_list list_copy;
+		va_copy(list_copy, p_list);
+		int len = vsnprintf(buf, static_buf_size, p_format, p_list);
+		if (len >= static_buf_size) {
+			buf = (char *)Memory::alloc_static(len + 1);
+			vsnprintf(buf, len + 1, p_format, list_copy);
+		}
+		va_end(list_copy);
+
+		CharString cs = rich_text_to_ansi(String::utf8(buf, len)).utf8();
+		if (len >= static_buf_size) {
+			Memory::free_static(buf);
+		}
+		__android_log_print(p_err ? ANDROID_LOG_ERROR : ANDROID_LOG_INFO, "godot", "%s", cs.ptr());
 	}
 
 	virtual ~AndroidLogger() {}
