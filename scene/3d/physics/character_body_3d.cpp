@@ -164,7 +164,8 @@ void CharacterBody3D::_move_and_slide_grounded(double p_delta, bool p_was_on_flo
 
 	for (int iteration = 0; iteration < max_slides; ++iteration) {
 		PS3DT::MotionParameters parameters(get_global_transform(), motion, margin);
-		parameters.max_collisions = 6; // There can be 4 collisions between 2 walls + 2 more for the floor.
+		// Keep enough room for wall/floor/ceiling contacts and Jolt manifold points.
+		parameters.max_collisions = PS3DT::MotionResult::MAX_COLLISIONS;
 		parameters.recovery_as_collision = true; // Also report collisions generated only from recovery.
 
 		PS3DT::MotionResult result;
@@ -462,32 +463,41 @@ void CharacterBody3D::apply_floor_snap() {
 	}
 
 	// Snap by at least collision margin to keep floor state consistent.
-	real_t length = MAX(floor_snap_length, margin);
+	const real_t base_length = MAX(floor_snap_length, margin);
 
-	PS3DT::MotionParameters parameters(get_global_transform(), -up_direction * length, margin);
-	parameters.max_collisions = 4;
-	parameters.recovery_as_collision = true; // Also report collisions generated only from recovery.
-	parameters.collide_separation_ray = true;
+	// Retry with a slightly larger distance to handle edge/corner jitter where
+	// the floor contact can be missed by a small separation on the first probe.
+	for (int pass = 0; pass < 2; pass++) {
+		const real_t length = base_length + (pass == 0 ? (real_t)0.0 : margin);
 
-	PS3DT::MotionResult result;
-	if (move_and_collide(parameters, result, true, false)) {
-		CollisionState result_state;
-		// Apply direction for floor only.
-		_set_collision_direction(result, result_state, CollisionState(true, false, false));
+		PS3DT::MotionParameters parameters(get_global_transform(), -up_direction * length, margin);
+		// Use the full motion-result capacity so floor contacts are not missed when
+		// recovery/manifold contacts consume slots (common on edges/corners with Jolt).
+		parameters.max_collisions = PS3DT::MotionResult::MAX_COLLISIONS;
+		parameters.recovery_as_collision = true; // Also report collisions generated only from recovery.
+		parameters.collide_separation_ray = true;
 
-		if (result_state.floor) {
-			// Ensure that we only move the body along the up axis, because
-			// move_and_collide may stray the object a bit when getting it unstuck.
-			// Canceling this motion should not affect move_and_slide, as previous
-			// calls to move_and_collide already took care of freeing the body.
-			if (result.travel.length() > margin) {
-				result.travel = up_direction * up_direction.dot(result.travel);
-			} else {
-				result.travel = Vector3();
+		PS3DT::MotionResult result;
+		if (move_and_collide(parameters, result, true, false)) {
+			CollisionState result_state;
+			// Apply direction for floor only.
+			_set_collision_direction(result, result_state, CollisionState(true, false, false), true);
+
+			if (result_state.floor) {
+				// Ensure that we only move the body along the up axis, because
+				// move_and_collide may stray the object a bit when getting it unstuck.
+				// Canceling this motion should not affect move_and_slide, as previous
+				// calls to move_and_collide already took care of freeing the body.
+				if (result.travel.length() > margin) {
+					result.travel = up_direction * up_direction.dot(result.travel);
+				} else {
+					result.travel = Vector3();
+				}
+
+				parameters.from.origin += result.travel;
+				set_global_transform(parameters.from);
+				return;
 			}
-
-			parameters.from.origin += result.travel;
-			set_global_transform(parameters.from);
 		}
 	}
 }
@@ -506,26 +516,36 @@ bool CharacterBody3D::_on_floor_if_snapped(bool p_was_on_floor, bool p_vel_dir_f
 	}
 
 	// Snap by at least collision margin to keep floor state consistent.
-	real_t length = MAX(floor_snap_length, margin);
+	const real_t base_length = MAX(floor_snap_length, margin);
 
-	PS3DT::MotionParameters parameters(get_global_transform(), -up_direction * length, margin);
-	parameters.max_collisions = 4;
-	parameters.recovery_as_collision = true; // Also report collisions generated only from recovery.
-	parameters.collide_separation_ray = true;
+	// Retry with a slightly larger distance to handle edge/corner jitter where
+	// the floor contact can be missed by a small separation on the first probe.
+	for (int pass = 0; pass < 2; pass++) {
+		const real_t length = base_length + (pass == 0 ? (real_t)0.0 : margin);
 
-	PS3DT::MotionResult result;
-	if (move_and_collide(parameters, result, true, false)) {
-		CollisionState result_state;
-		// Don't apply direction for any type.
-		_set_collision_direction(result, result_state, CollisionState());
+		PS3DT::MotionParameters parameters(get_global_transform(), -up_direction * length, margin);
+		// Use the full motion-result capacity so floor contacts are not missed when
+		// recovery/manifold contacts consume slots (common on edges/corners with Jolt).
+		parameters.max_collisions = PS3DT::MotionResult::MAX_COLLISIONS;
+		parameters.recovery_as_collision = true; // Also report collisions generated only from recovery.
+		parameters.collide_separation_ray = true;
 
-		return result_state.floor;
+		PS3DT::MotionResult result;
+		if (move_and_collide(parameters, result, true, false)) {
+			CollisionState result_state;
+			// Don't apply direction for any type.
+			_set_collision_direction(result, result_state, CollisionState(), true);
+
+			if (result_state.floor) {
+				return true;
+			}
+		}
 	}
 
 	return false;
 }
 
-void CharacterBody3D::_set_collision_direction(const PS3DT::MotionResult &p_result, CollisionState &r_state, CollisionState p_apply_state) {
+void CharacterBody3D::_set_collision_direction(const PS3DT::MotionResult &p_result, CollisionState &r_state, CollisionState p_apply_state, bool p_snap_mode) {
 	r_state.state = 0;
 
 	real_t wall_depth = -1.0;
@@ -536,6 +556,9 @@ void CharacterBody3D::_set_collision_direction(const PS3DT::MotionResult &p_resu
 	int wall_collision_count = 0;
 	Vector3 combined_wall_normal;
 	Vector3 tmp_wall_col; // Avoid duplicate on average calculation.
+
+	int floor_snap_index = -1;
+	real_t floor_snap_dot = CMP_EPSILON;
 
 	for (int i = p_result.collision_count - 1; i >= 0; i--) {
 		const PS3DT::MotionCollision &collision = p_result.collisions[i];
@@ -552,6 +575,17 @@ void CharacterBody3D::_set_collision_direction(const PS3DT::MotionResult &p_resu
 					_set_platform_data(collision);
 				}
 				continue;
+			}
+
+			// During floor snap, keep the most upward-facing non-floor contact as a
+			// fallback for Jolt edge/corner contacts that report a steep normal.
+			// Walls (normal ~perpendicular to up_direction) are still excluded.
+			if (p_snap_mode) {
+				const real_t up_dot = collision.normal.dot(up_direction);
+				if (up_dot > floor_snap_dot) {
+					floor_snap_dot = up_dot;
+					floor_snap_index = i;
+				}
 			}
 
 			// Check if any collision is ceiling.
@@ -586,6 +620,16 @@ void CharacterBody3D::_set_collision_direction(const PS3DT::MotionResult &p_resu
 			tmp_wall_col = collision.normal;
 			combined_wall_normal += collision.normal;
 			wall_collision_count++;
+		}
+	}
+
+	if (p_snap_mode && !r_state.floor && floor_snap_index >= 0) {
+		const PS3DT::MotionCollision &collision = p_result.collisions[floor_snap_index];
+		r_state.floor = true;
+		if (p_apply_state.floor) {
+			collision_state.floor = true;
+			floor_normal = collision.normal;
+			_set_platform_data(collision);
 		}
 	}
 
