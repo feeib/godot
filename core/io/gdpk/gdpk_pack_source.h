@@ -16,9 +16,9 @@ public:
 	virtual ~GdpkPackSource();
 
 	virtual bool try_open_pack(const String &p_path, bool p_replace_files,
-			uint64_t p_offset) override;
+			uint64_t p_offset, const Vector<uint8_t> &p_decryption_key = Vector<uint8_t>()) override;
 	virtual Ref<FileAccess> get_file(const String &p_path,
-			PackedData::PackedFile *p_file) override;
+			PackedData::PackedFile *p_file, const Vector<uint8_t> &p_decryption_key = Vector<uint8_t>()) override;
 
 	bool verify_integrity();
 
@@ -65,6 +65,15 @@ public:
 	FileAccessGdpk(GdpkPackSource *p_src, int p_entry);
 
 	virtual Error open_internal(const String &p_path, int p_mode_flags) override;
+	virtual uint64_t _get_modified_time(const String &p_file) override { return 0; }
+	virtual uint64_t _get_access_time(const String &p_file) override { return 0; }
+	virtual int64_t _get_size(const String &p_file) override { return -1; }
+	virtual BitField<FileAccess::UnixPermissionFlags> _get_unix_permissions(const String &p_file) override { return 0; }
+	virtual Error _set_unix_permissions(const String &p_file, BitField<FileAccess::UnixPermissionFlags> p_permissions) override { return ERR_UNAVAILABLE; }
+	virtual bool _get_hidden_attribute(const String &p_file) override { return false; }
+	virtual Error _set_hidden_attribute(const String &p_file, bool p_hidden) override { return ERR_UNAVAILABLE; }
+	virtual bool _get_read_only_attribute(const String &p_file) override { return true; }
+	virtual Error _set_read_only_attribute(const String &p_file, bool p_ro) override { return ERR_UNAVAILABLE; }
 	virtual bool is_open() const override;
 	virtual String get_path() const override;
 	virtual String get_path_absolute() const override;
@@ -79,9 +88,10 @@ public:
 	virtual uint64_t get_buffer(uint8_t *p_dst, uint64_t p_length) const override;
 
 	virtual Error get_error() const override;
+	virtual Error resize(int64_t p_length) override { return ERR_UNAVAILABLE; }
 	virtual void flush() override;
-	virtual void store_8(uint8_t p_dest) override;
-	virtual void store_buffer(const uint8_t *p_src, uint64_t p_length) override;
+	virtual bool store_8(uint8_t p_dest) override;
+	virtual bool store_buffer(const uint8_t *p_src, uint64_t p_length) override;
 	virtual bool file_exists(const String &p_name) override;
 	virtual void close() override;
 

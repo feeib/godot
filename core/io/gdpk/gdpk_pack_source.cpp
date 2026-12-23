@@ -141,7 +141,7 @@ bool GdpkPackSource::try_open_pack(const String &p_path, bool p_replace_files,
 	entries.resize((int)raw.size());
 	by_path.clear();
 	for (size_t i = 0; i < raw.size(); i++) {
-		Entry &e = entries[(int)i];
+		GdpkPackSource::Entry &e = entries.ptrw()[(int)i];
 		const gdpk::TableEntry &r = raw[i];
 		e.index = r.index;
 		e.path = String(r.path.c_str());
@@ -174,7 +174,7 @@ Ref<FileAccess> GdpkPackSource::get_file(const String &p_path,
 	return Ref<FileAccess>(memnew(FileAccessGdpk(this, *idx)));
 }
 
-bool GdpkPackSource::decrypt_chunk(const Entry &e, uint64_t chunk_index,
+bool GdpkPackSource::decrypt_chunk(const GdpkPackSource::GdpkPackSource::Entry &e, uint64_t chunk_index,
 		uint8_t *out, uint32_t &r_len) const {
 	uint64_t ct_span = (uint64_t)chunk_size + gdpk::TAG_LEN;
 	uint64_t rel = chunk_index * ct_span;
@@ -199,7 +199,7 @@ bool GdpkPackSource::decrypt_chunk(const Entry &e, uint64_t chunk_index,
 	return true;
 }
 
-bool GdpkPackSource::read_body(const Entry &e, Vector<uint8_t> &r_body) const {
+bool GdpkPackSource::read_body(const GdpkPackSource::GdpkPackSource::Entry &e, Vector<uint8_t> &r_body) const {
 	Vector<uint8_t> ct;
 	ct.resize((int)e.stored_size);
 	file->seek(base_offset + e.data_offset);
@@ -245,7 +245,7 @@ bool GdpkPackSource::verify_integrity() {
 	std::vector<std::vector<uint8_t>> leaves;
 	Vector<uint8_t> ct_span_buf;
 	ct_span_buf.resize((int)chunk_size + (int)gdpk::TAG_LEN);
-	for (const Entry &e : entries) {
+	for (const GdpkPackSource::GdpkPackSource::Entry &e : entries) {
 		file->seek(base_offset + e.data_offset);
 		uint64_t pos = 0;
 		while (pos < e.stored_size) {
@@ -266,7 +266,7 @@ bool GdpkPackSource::verify_integrity() {
 
 FileAccessGdpk::FileAccessGdpk(GdpkPackSource *p_src, int p_entry)
 		: src(p_src), entry_idx(p_entry) {
-	const Entry &e = src->entries[entry_idx];
+	const GdpkPackSource::GdpkPackSource::Entry &e = src->entries[entry_idx];
 	logical_len = e.orig_size;
 	chunk_buf.resize(src->chunk_size);
 }
@@ -297,7 +297,7 @@ bool FileAccessGdpk::eof_reached() const { return !src || pos >= logical_len; }
 
 bool FileAccessGdpk::ensure_chunk(uint64_t chunk_index) const {
 	if (cached_chunk == (int)chunk_index) return true;
-	const Entry &e = src->entries[entry_idx];
+	const GdpkPackSource::GdpkPackSource::Entry &e = src->entries[entry_idx];
 	if (!src->decrypt_chunk(e, chunk_index, chunk_buf.ptrw(), chunk_len)) {
 		last_error = ERR_FILE_CORRUPT;
 		return false;
@@ -308,7 +308,7 @@ bool FileAccessGdpk::ensure_chunk(uint64_t chunk_index) const {
 
 bool FileAccessGdpk::ensure_mem() const {
 	if (mem_loaded) return true;
-	const Entry &e = src->entries[entry_idx];
+	const GdpkPackSource::GdpkPackSource::Entry &e = src->entries[entry_idx];
 	Vector<uint8_t> body;
 	if (!src->read_body(e, body)) {
 		last_error = ERR_FILE_CORRUPT;
@@ -339,7 +339,7 @@ uint8_t FileAccessGdpk::get_8() const {
 
 uint64_t FileAccessGdpk::get_buffer(uint8_t *p_dst, uint64_t p_length) const {
 	if (!src || !p_dst || p_length == 0) return 0;
-	const Entry &e = src->entries[entry_idx];
+	const GdpkPackSource::GdpkPackSource::Entry &e = src->entries[entry_idx];
 	uint64_t want = p_length;
 	if (pos + want > logical_len) want = logical_len - pos;
 	uint64_t done = 0;
@@ -368,8 +368,8 @@ uint64_t FileAccessGdpk::get_buffer(uint8_t *p_dst, uint64_t p_length) const {
 
 Error FileAccessGdpk::get_error() const { return last_error; }
 void FileAccessGdpk::flush() {}
-void FileAccessGdpk::store_8(uint8_t) {}
-void FileAccessGdpk::store_buffer(const uint8_t *, uint64_t) {}
+bool FileAccessGdpk::store_8(uint8_t) { ERR_FAIL_V(false); }
+bool FileAccessGdpk::store_buffer(const uint8_t *, uint64_t) { ERR_FAIL_V(false); }
 bool FileAccessGdpk::file_exists(const String &) { return false; }
 
 void FileAccessGdpk::close() {
