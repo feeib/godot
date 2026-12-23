@@ -194,8 +194,8 @@ PackedData::PackedData() {
 	singleton = this;
 	root = memnew(PackedDir);
 
-	add_pack_source(memnew(PackedSourcePCK));
 	add_pack_source(memnew(GdpkPackSource));
+	add_pack_source(memnew(PackedSourcePCK));
 }
 
 void PackedData::_free_packed_dirs(PackedDir *p_dir) {
